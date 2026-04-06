@@ -1,0 +1,345 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>日志查看器</title>
+  <style>
+    :root {
+      --panel: rgba(255, 255, 255, 0.96);
+      --line: #d7dee8;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #0f766e;
+      --accent-soft: #dff6f3;
+      --danger: #b91c1c;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(15, 118, 110, 0.12), transparent 28%),
+        linear-gradient(180deg, #f7fafc 0%, #eef3f8 100%);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 16px;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .panel {
+      overflow: hidden;
+      border: 1px solid rgba(215, 222, 232, 0.92);
+      border-radius: 18px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+
+    .sidebar, .viewer {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .panel-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.96));
+    }
+
+    .title {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .sidebar-tools {
+      display: grid;
+      gap: 10px;
+      padding: 16px 20px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .button, .file-label, .toggle-detail, .copy-button {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .button, .file-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 14px;
+      text-decoration: none;
+    }
+
+    .button:hover, .file-label:hover, .toggle-detail:hover, .copy-button:hover {
+      border-color: #9fcfc9;
+      background: #f7fffd;
+    }
+
+    .button.primary {
+      border-color: transparent;
+      background: linear-gradient(135deg, #0f766e, #0b5d56);
+      color: #fff;
+    }
+
+    .button.primary:hover { filter: brightness(1.03); }
+
+    #filePicker, #folderPicker { display: none; }
+
+    .status {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .file-list {
+      flex: 1;
+      margin: 0;
+      padding: 10px;
+      list-style: none;
+      overflow: auto;
+    }
+
+    .file-item {
+      width: 100%;
+      display: grid;
+      gap: 4px;
+      padding: 12px 14px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .file-item:hover { background: #f6fafb; }
+    .file-item.active {
+      background: var(--accent-soft);
+      outline: 1px solid rgba(15, 118, 110, 0.15);
+    }
+
+    .file-name {
+      font-size: 14px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .file-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .viewer-toolbar {
+      display: grid;
+      grid-template-columns: minmax(180px, 260px) auto auto 1fr;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+    }
+
+    .search, .select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .summary {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .log-wrap {
+      min-height: 0;
+      overflow: auto;
+      background: #fbfdff;
+    }
+
+    .log-line {
+      display: grid;
+      grid-template-columns: 72px minmax(0, 1fr);
+      border-bottom: 1px solid #eef2f7;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .log-line.hidden { display: none; }
+
+    .line-no {
+      position: sticky;
+      left: 0;
+      padding: 12px;
+      border-right: 1px solid #eef2f7;
+      background: #f5f8fc;
+      color: #7b8794;
+      text-align: right;
+      user-select: none;
+    }
+
+    .line-body {
+      min-width: 0;
+      padding: 10px 14px;
+    }
+
+    .line-summary {
+      display: grid;
+      grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) auto;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .line-time, .line-message, .line-raw {
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+
+    .line-time {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .line-message { color: var(--text); }
+
+    .line-time.level-error, .line-message.level-error {
+      color: var(--danger);
+      font-weight: 700;
+    }
+
+    .toggle-detail, .copy-button {
+      padding: 7px 10px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .line-details {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      border: 1px solid #e6edf5;
+      border-radius: 10px;
+      background: #f5f8fc;
+    }
+
+    .log-line.expanded .line-details { display: block; }
+
+    .detail-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .detail-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .line-raw {
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    mark {
+      background: #fde68a;
+      color: inherit;
+      padding: 0 1px;
+      border-radius: 3px;
+    }
+
+    .empty {
+      padding: 48px 24px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.8;
+    }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .viewer-toolbar { grid-template-columns: 1fr; }
+      .summary { text-align: left; }
+      .line-summary { grid-template-columns: 1fr; }
+      .detail-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="panel sidebar">
+      <div class="panel-header">
+        <h1 class="title">日志查看器</h1>
+        <p class="subtitle">首次授权目录后，后续打开扩展会自动尝试恢复同一目录并加载日志。</p>
+      </div>
+      <div class="sidebar-tools">
+        <button id="scanButton" class="button primary" type="button">授权日志目录</button>
+        <label class="file-label" for="filePicker">选择日志文件</label>
+        <input id="filePicker" type="file" accept=".log,.txt,.json" multiple>
+        <input id="folderPicker" type="file" webkitdirectory directory multiple>
+        <p id="statusText" class="status">首次打开扩展时仍需要手动授权一次目录。授权后，本扩展会在后续打开时自动尝试恢复该目录。</p>
+      </div>
+      <ul id="fileList" class="file-list"></ul>
+    </aside>
+
+    <main class="panel viewer">
+      <div class="panel-header">
+        <h2 id="viewerTitle" class="title">未选择日志文件</h2>
+        <p id="viewerSubtitle" class="subtitle">默认倒序展示日志行，摘要字段为时间、message。展开后自动格式化 JSON，并支持复制。</p>
+        <div class="viewer-toolbar">
+          <input id="searchInput" class="search" type="search" placeholder="搜索关键字，例如 error / traceId / 接口名">
+          <select id="levelFilter" class="select">
+            <option value="">全部级别</option>
+            <option value="error">Error</option>
+            <option value="warning">Warning</option>
+            <option value="info">Info</option>
+            <option value="debug">Debug</option>
+          </select>
+          <button id="clearFilterButton" class="button" type="button">清空过滤</button>
+          <div id="summaryText" class="summary">0 行</div>
+        </div>
+      </div>
+      <div id="logWrap" class="log-wrap">
+        <div class="empty">先授权日志目录或直接选择日志文件，再开始查看。</div>
+      </div>
+    </main>
+  </div>
+
+  <script src="viewer.js"></script>
+</body>
+</html>

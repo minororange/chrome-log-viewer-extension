@@ -1,0 +1,13 @@
+﻿{
+  "manifest_version": 3,
+  "name": "Log Viewer",
+  "version": "1.0.0",
+  "description": "View local log files with reverse order, JSON formatting, and quick filtering.",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open Log Viewer"
+  }
+}
