@@ -1,4 +1,4 @@
-﻿const LOG_FILE_PATTERN = /\.(log|txt|json)$/i;
+﻿const LOG_FILE_PATTERN = /\.log$/i;
 const DB_NAME = 'log-viewer-db';
 const STORE_NAME = 'handles';
 const HANDLE_KEY = 'last-directory';
@@ -19,6 +19,21 @@ const scanButtonEl = document.getElementById('scanButton');
 let files = [];
 let renderedLines = [];
 let currentFileName = '';
+let isScanningDirectory = false;
+
+function createScanLoadingItem() {
+  const item = document.createElement('li');
+  item.className = 'scan-loading';
+  item.innerHTML = '<span class="scan-spinner" aria-hidden="true"></span><span>正在递归扫描目录中的 .log 文件...</span>';
+  return item;
+}
+
+function setScanningState(scanning) {
+  isScanningDirectory = scanning;
+  scanButtonEl.disabled = scanning;
+  scanButtonEl.textContent = scanning ? '正在扫描目录...' : '授权日志目录';
+  renderFileList();
+}
 
 function escapeHtml(value) {
   return String(value)
@@ -97,9 +112,9 @@ function highlightKeyword(text, keyword) {
   return result;
 }
 
-function toFileRecord(file, source) {
+function toFileRecord(file, source, displayName = file.name) {
   return {
-    name: file.name,
+    name: displayName || file.name,
     size: file.size || 0,
     lastModified: file.lastModified || 0,
     source,
@@ -116,7 +131,10 @@ function setFiles(nextFiles) {
 
 function renderFileList() {
   fileListEl.innerHTML = '';
-  if (!files.length) {
+  if (isScanningDirectory) {
+    fileListEl.appendChild(createScanLoadingItem());
+  }
+  if (!files.length && !isScanningDirectory) {
     fileListEl.innerHTML = '<li class="empty">当前没有可用日志文件。</li>';
     return;
   }
@@ -184,11 +202,21 @@ async function verifyDirectoryPermission(handle, requestPermission) {
 
 async function listFilesFromDirectoryHandle(handle) {
   const pickedFiles = [];
-  for await (const entry of handle.values()) {
-    if (entry.kind !== 'file' || !LOG_FILE_PATTERN.test(entry.name)) continue;
-    const file = await entry.getFile();
-    pickedFiles.push(toFileRecord(file, 'directory'));
+
+  async function walkDirectory(directoryHandle, currentPath = '') {
+    for await (const entry of directoryHandle.values()) {
+      const relativePath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+      if (entry.kind === 'directory') {
+        await walkDirectory(entry, relativePath);
+        continue;
+      }
+      if (entry.kind !== 'file' || !LOG_FILE_PATTERN.test(entry.name)) continue;
+      const file = await entry.getFile();
+      pickedFiles.push(toFileRecord(file, 'directory', relativePath));
+    }
   }
+
+  await walkDirectory(handle);
   return pickedFiles;
 }
 
@@ -342,7 +370,8 @@ async function chooseDirectoryWithPicker() {
   return new Promise((resolve) => {
     const onChange = () => {
       folderPickerEl.removeEventListener('change', onChange);
-      const selected = Array.from(folderPickerEl.files || []).map((file) => toFileRecord(file, 'directory'));
+      const selected = Array.from(folderPickerEl.files || [])
+        .map((file) => toFileRecord(file, 'directory', file.webkitRelativePath || file.name));
       folderPickerEl.value = '';
       resolve(selected);
     };
@@ -353,6 +382,7 @@ async function chooseDirectoryWithPicker() {
 
 async function restoreLastDirectory() {
   if (!window.showDirectoryPicker || !window.indexedDB) return false;
+  setScanningState(true);
   try {
     const handle = await getSavedDirectoryHandle();
     if (!handle) return false;
@@ -367,16 +397,21 @@ async function restoreLastDirectory() {
   } catch {
     statusTextEl.textContent = '无法恢复上次授权目录，请重新授权。';
     return false;
+  } finally {
+    setScanningState(false);
   }
 }
 
 async function loadDirectory() {
+  setScanningState(true);
   try {
     statusTextEl.textContent = '正在读取目录中的日志文件...';
     const selectedFiles = await chooseDirectoryWithPicker();
     await loadFilesIntoView(selectedFiles, '目录');
   } catch {
     statusTextEl.textContent = '目录读取已取消，或当前浏览器不支持。';
+  } finally {
+    setScanningState(false);
   }
 }
 
